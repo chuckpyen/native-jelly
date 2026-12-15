@@ -1,0 +1,8 @@
+{
+  "settings.playback.instant_dpad_seeking": "方向键直接快进或后退",
+  "settings.playback.instant_dpad_seeking.copy": "控件隐藏时，按左右键按设定间隔跳转。关闭后，按键会先显示控件。控件可见时，跳转方式照常。",
+  "settings.playback.instant_dpad_seeking.off": "关闭",
+  "settings.playback.instant_dpad_seeking.on": "上",
+  "settings.playback.episode_navigation": "上一集／下一集按钮",
+  "settings.playback.episode_navigation.copy": "在“字幕”和“音频”旁显示选集按钮。此设置独立于“自动播放下一集”。"
+}

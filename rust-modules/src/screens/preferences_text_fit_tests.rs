@@ -198,7 +198,9 @@ fn the_subtitle_mode_readouts_are_pinned_in_every_language() {
             "en" => "When audio isn't in the subtitle language",
             "es" => "Audio fuera del idioma de subtítulos",
             "ru" => "Когда звук не на языке субтитров",
-            _ => "Калі гук не на мове субцітраў",
+            "be" => "Калі гук не на мове субцітраў",
+            "zh-Hans" => "音轨语言与字幕语言不同时",
+            other => panic!("missing expected label for {other}"),
         };
         assert_eq!(readouts[1], want, "{}", language.tag());
     }

@@ -1,0 +1,50 @@
+name: Simplified Chinese webOS package
+
+on:
+  push:
+    branches: [zh-hans]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      FLAVOR: stable
+      RELEASE: "1"
+      RUST_NIGHTLY: nightly-2026-07-02
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: rustup toolchain install "$RUST_NIGHTLY" --profile minimal --component rust-src
+      - id: ndk
+        uses: ./.github/actions/webos-ndk
+      - name: Build and verify the IPK
+        env:
+          WEBOS_SDK: ${{ steps.ndk.outputs.sdk-dir }}
+        run: make -j2 ipk
+      - name: Bundle matching source and build instructions
+        env:
+          WEBOS_SDK: ${{ steps.ndk.outputs.sdk-dir }}
+        run: |
+          set -euo pipefail
+          cargo +"$RUST_NIGHTLY" fetch --locked --manifest-path rust-modules/Cargo.toml
+          printf '[]\n' > "$RUNNER_TEMP/private-values.json"
+          packages=(pkg/com.sostk.nativejelly_*_arm.ipk)
+          python3 ci/prepare-source-release.py \
+            --inputs "$RUNNER_TEMP/source-inputs" \
+            --output pkg/nativejelly-zh-hans-source.tar.gz \
+            --rust-toolchain "$RUST_NIGHTLY" \
+            --binary "${packages[0]}" \
+            --private-values "$RUNNER_TEMP/private-values.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-jelly-webos-zh-hans
+          path: |
+            pkg/com.sostk.nativejelly_*_arm.ipk
+            pkg/ipk.sha256
+            pkg/nativejelly-zh-hans-source.tar.gz
+            pkg/nativejelly-zh-hans-source.tar.gz.release.json
+          if-no-files-found: error

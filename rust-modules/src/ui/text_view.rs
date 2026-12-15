@@ -20,6 +20,41 @@ use std::os::raw::c_int;
 use std::ptr::addr_of_mut;
 use std::rc::Rc;
 
+fn is_han(c: char) -> bool {
+    matches!(c, '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{323af}')
+}
+
+/// Return unbreakable chunks and whether a space preceded each chunk in the input.
+/// Han text permits breaks between ideographs. Keep punctuation with its neighbour
+/// and preserve the existing no-break space behaviour in names and numeric labels.
+pub(super) fn wrap_chunks(text: &str) -> Vec<(&str, bool)> {
+    const OPENING: &str = "（《〈「『【〔〖［｛“‘(";
+    const CLOSING: &str = "，。！？、；：）》〉」』】〕〗］｝”’…,.!?:;%)";
+    let mut chunks = Vec::new();
+    for word in text.split(|c: char| c.is_whitespace() && c != '\u{a0}').filter(|w| !w.is_empty()) {
+        let mut start = 0;
+        let mut space_before = !chunks.is_empty();
+        let mut previous = None;
+        for (at, current) in word.char_indices() {
+            if let Some(prev) = previous {
+                let can_break = (is_han(prev) || is_han(current))
+                    && !OPENING.contains(prev)
+                    && !CLOSING.contains(current)
+                    && !matches!(prev, '\u{a0}' | '\u{200d}')
+                    && !matches!(current, '\u{a0}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}');
+                if can_break {
+                    chunks.push((&word[start..at], space_before));
+                    start = at;
+                    space_before = false;
+                }
+            }
+            previous = Some(current);
+        }
+        chunks.push((&word[start..], space_before));
+    }
+    chunks
+}
+
 // Wrapping is pixel-measured (text_width per word), which is far too slow to redo every frame for
 // every block — the text is stable, so memoize the wrapped lines by (text, sz, bold, width, lines).
 // The lines are shared via Rc, so a cache hit is a refcount bump. Main-thread only (immediate-mode
@@ -354,16 +389,7 @@ impl<'a> TextView<'a> {
 
     /// greedy word-wrap to `width` px; the last line is ellipsized if `max_lines` truncates the text.
     fn wrap_uncached(&self, width: f32) -> Wrapped {
-        // Split on whitespace EXCEPT U+00A0. A no-break space is the typographic instruction
-        // "these two words are one atom", and `split_whitespace` honours the Unicode White_Space
-        // property, which includes it — so the standard glue character silently did nothing.
-        // `detail`'s people column is the case: the atoms of "Starring A B, C D" are the PEOPLE,
-        // and a break inside one puts a surname alone on the next line.
-        let words: Vec<&str> = self
-            .text
-            .split(|c: char| c.is_whitespace() && c != '\u{a0}')
-            .filter(|w| !w.is_empty())
-            .collect();
+        let words = wrap_chunks(self.text);
         let mut lines: Vec<String> = Vec::new();
         let mut cur = String::new();
         let mut i = 0;
@@ -379,7 +405,8 @@ impl<'a> TextView<'a> {
             }
         };
         while i < words.len() {
-            let word = &words[i][word_offset..];
+            let (chunk, space_before) = words[i];
+            let word = &chunk[word_offset..];
             if self.break_long_words && cur.is_empty() && self.measure(word) > avail(lines.len()) {
                 // Keep progress even in a degenerate column narrower than one glyph. The final
                 // safety elision below remains responsible for that impossible-to-fit case.
@@ -391,7 +418,7 @@ impl<'a> TextView<'a> {
                 }
                 lines.push(word[..end].to_string());
                 word_offset += end;
-                if word_offset == words[i].len() {
+                if word_offset == chunk.len() {
                     i += 1;
                     word_offset = 0;
                 }
@@ -400,8 +427,10 @@ impl<'a> TextView<'a> {
             }
             let trial = if cur.is_empty() {
                 word.to_string()
-            } else {
+            } else if space_before {
                 format!("{cur} {word}")
+            } else {
+                format!("{cur}{word}")
             };
             if !cur.is_empty() && self.measure(&trial) > avail(lines.len()) {
                 lines.push(std::mem::take(&mut cur));
@@ -686,6 +715,17 @@ impl<'a> TextView<'a> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn han_text_wraps_without_inserting_spaces_or_detaching_punctuation() {
+        let chunks = wrap_chunks("下载（中文字幕），使用 Jellyfin 播放。");
+        assert_eq!(chunks, [
+            ("下", false), ("载", false), ("（中", false), ("文", false), ("字", false),
+            ("幕），", false), ("使", false), ("用", false), ("Jellyfin", true),
+            ("播", true), ("放。", false),
+        ]);
+        assert_eq!(wrap_chunks("Noto\u{a0}Sans CJK"), [("Noto\u{a0}Sans", false), ("CJK", true)]);
+    }
+
+    #[test]
     fn long_word_wrapping_preserves_utf8_and_respects_line_limits() {
         struct Measure;
         impl nj_machine::machine::Measure for Measure {
@@ -707,6 +747,10 @@ mod tests {
         let shortened = view.max_lines(2).wrap(50.0);
         assert!(shortened.truncated, "a real line limit must still report hidden text");
         assert_eq!(shortened.lines.len(), 2);
+        let chinese = TextView::new("下载中文字幕。", theme::size::BODY, theme::TEXT_PRIMARY)
+            .with_measure(&Measure).wrap(40.0);
+        assert_eq!(chinese.lines.iter().map(|s| s.to_str().unwrap()).collect::<Vec<_>>(),
+            ["下载中文", "字幕。"]);
         let prose = TextView::new("A Фільмаграфія Z", theme::size::BODY, theme::TEXT_PRIMARY)
             .with_measure(&Measure).break_long_words().wrap(50.0);
         assert_eq!(prose.lines.iter().map(|s| s.to_str().unwrap()).collect::<Vec<_>>(),

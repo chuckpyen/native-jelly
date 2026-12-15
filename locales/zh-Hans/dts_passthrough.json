@@ -1,0 +1,20 @@
+{
+  "settings.playback.dts_passthrough": "DTS 直通",
+  "settings.playback.dts_passthrough.copy": "将 DTS 音轨原样传给 AV 功放或回音壁解码。使用 HDMI eARC/ARC 时，DTS-HD MA 通过电视的 Dolby Digital Plus 直通承载。DTS:X 和高码率 DTS-HD MA 还需要 HBR 支持，已 root 的电视可通过下方“Atmos、TrueHD 和 DTS:X”设置启用。其余情况（包括光纤输出）仅播放 DTS 5.1 核心音轨。若功放无法解码 DTS，请保持关闭。只有电视将声音送到该设备时此项才生效。请将电视的“数字声音输出”设为“直通”。",
+  "settings.playback.truehd_passthrough": "Dolby TrueHD 直通",
+  "settings.playback.truehd_passthrough.copy": "将 Dolby TrueHD 和 Atmos 音轨原样传给 AV 功放或回音壁解码。此功能需要 HBR 支持，已 root 的电视可通过下方“Atmos、TrueHD 和 DTS:X”设置启用。若缺少 HBR 支持或关闭此项，电视会将 TrueHD 转换为 Dolby Digital。只有电视将声音送到该设备时此项才生效。请将电视的“数字声音输出”设为“直通”。",
+  "settings.playback.hbr_support": "Atmos、TrueHD 和 DTS:X（需 root）",
+  "settings.playback.hbr_support.copy": "需要已 root 的电视和 Homebrew Channel。TrueHD、Atmos、DTS:X 和全码率 DTS-HD MA 需要电视的 HDMI eARC 连接使用 8 声道高码率（HBR）模式，LG 未向应用开放该模式。Native Jelly 未内置用于启用此模式的内核模块。选择“下载并安装”会从 Native Jelly 的 GitHub 仓库下载并校验模块，立即加载到电视内核，并在每次启动时重新加载。选择“移除”可撤销安装。",
+  "settings.playback.hbr_support.installed": "已安装",
+  "settings.playback.hbr_support.not_installed": "未安装",
+  "settings.playback.hbr_support.install": "下载并安装",
+  "settings.playback.hbr_support.remove": "移除",
+  "settings.playback.hbr_support.question": "安装 HBR 内核模块吗？",
+  "settings.playback.hbr_support.body": "Native Jelly 会从 github.com/sostk/native-jelly 下载 earc_route 模块（GPL-2.0，约 30 KB），按本版本构建时使用的副本校验，再通过 Homebrew Channel 以 root 权限安装。该模块在电视内核中运行，每次开机时重新加载。已在 LG C1 上测试。模块会拒绝在不支持的电视上加载，且不会改动系统。使用风险由你自行承担。",
+  "settings.playback.hbr_support.confirm": "安装",
+  "settings.playback.hbr_support.installing": "正在下载并安装…",
+  "settings.playback.hbr_support.removing": "正在移除…",
+  "settings.playback.hbr_support.no_root": "需要已 root 的电视和 Homebrew Channel。",
+  "settings.playback.hbr_support.download_failed": "无法下载模块。请检查网络后重试。",
+  "settings.playback.hbr_support.refused": "电视拒绝操作：{why}"
+}

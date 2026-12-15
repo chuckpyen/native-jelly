@@ -46,6 +46,28 @@ fn locale_resolution_separates_language_from_formatting() {
     }
 }
 #[test]
+fn simplified_chinese_resolves_and_round_trips() {
+    for tag in ["zh", "zh_CN", "zh-Hans", "zh-Hans-SG", "zh-MY"] {
+        let locale = LocaleContext::resolve(Preference::System, Some(tag), None, None, None);
+        assert_eq!(locale.language(), Language::ZhHans, "{tag}");
+    }
+    for tag in ["zh-Hant", "zh-TW", "zh-HK", "zh-Hant-CN"] {
+        let locale = LocaleContext::resolve(Preference::System, Some(tag), None, None, None);
+        assert_eq!(locale.language(), Language::En, "{tag}");
+    }
+    let singapore = LocaleContext::resolve(Preference::System, Some("zh-SG"), None, None, None);
+    assert_eq!(singapore.format_locale(), "zh-SG");
+    let explicit = LocaleContext::resolve(Preference::ZhHans, Some("es-ES"), None, None, None);
+    assert_eq!(explicit.format_locale(), "zh-CN");
+    assert_eq!(msg::core_system_default_in(&explicit), "跟随系统");
+    assert_eq!(serde_json::to_string(&explicit.preference()).unwrap(), r#""zh-Hans""#);
+    assert_eq!(serde_json::from_str::<Preference>(r#""zh-Hans""#).unwrap(), Preference::ZhHans);
+    for count in [0, 1, 2, 1_000_000] {
+        assert_eq!(explicit.plural(count), PluralCategory::Other);
+    }
+}
+
+#[test]
 fn plural_rules_follow_the_message_language() {
     let be = LocaleContext::resolve(Preference::Be, None, Some("en-US"), None, None);
     for n in [1, 21, 101] {
@@ -108,14 +130,15 @@ fn settings_replies_are_typed_and_refusals_do_not_look_like_success() {
     assert!(normalize("POSIX").is_none());
 }
 #[test]
-fn all_catalog_glyphs_exist_in_both_shipped_text_faces() {
+fn all_catalog_glyphs_exist_in_both_shipped_text_styles() {
+    let cjk = nj_base::fontcov::shipped("appfont-cjk.ttf").as_ref().unwrap();
     for name in ["appfont.ttf", "appfont-bold.ttf"] {
         let cov = nj_base::fontcov::shipped(name).as_ref().unwrap();
-        for s in msg::CORPUS.iter().copied().chain(["ІіЎўЁё’"]) {
+        for s in msg::CORPUS.iter().copied().chain(["ІіЎўЁё’", Preference::ZhHans.native_name()]) {
             for ch in s.chars().filter(|c| !c.is_control()) {
                 assert!(
-                    cov.contains(ch as u32),
-                    "{name}: missing {ch:?} U+{:04X}",
+                    cov.contains(ch as u32) || cjk.contains(ch as u32),
+                    "{name} and CJK fallback: missing {ch:?} U+{:04X}",
                     ch as u32
                 );
             }

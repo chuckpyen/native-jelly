@@ -973,11 +973,9 @@ impl TableView {
             for row in section.rows.iter().filter(|r| r.is_note()) {
                 // a note WRAPS, so it fits unless one unbreakable word is wider than its column
                 let budget = Self::note_column_w(frame_w) * headroom;
-                let widest = row
-                    .label
-                    .split(|c: char| c.is_whitespace() && c != '\u{a0}')
-                    .filter(|w| !w.is_empty())
-                    .map(|w| (measure.width_str(w, theme::size::CAPTION, false), w))
+                let widest = crate::ui::text_view::wrap_chunks(&row.label)
+                    .into_iter()
+                    .map(|(chunk, _)| (measure.width_str(chunk, theme::size::CAPTION, false), chunk))
                     .fold((0.0f32, ""), |a, b| if b.0 > a.0 { b } else { a });
                 if widest.0 > budget {
                     out.push(FitIssue { role: FitRole::Note, origin: row.label_origin, text: widest.1.to_string(), natural: widest.0, budget });
