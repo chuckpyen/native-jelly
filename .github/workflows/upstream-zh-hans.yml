@@ -1,0 +1,175 @@
+name: Build Simplified Chinese for upstream releases
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: Official upstream release tag. Leave blank for the latest stable release.
+        type: string
+      rebuild:
+        description: Build even if this version already has a release or an Actions artifact.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: upstream-zh-hans
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - name: Find a stable upstream release that needs a build
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.upstream_tag }}
+          REBUILD: ${{ inputs.rebuild }}
+        run: |
+          set -euo pipefail
+          upstream=sostk/native-jelly
+          if [[ -n "$REQUESTED_TAG" ]]; then
+            [[ "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            release=$(gh api "repos/$upstream/releases/tags/$REQUESTED_TAG")
+          else
+            release=$(gh api "repos/$upstream/releases/latest")
+          fi
+          tag=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name' <<< "$release")
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "::error::Unsupported upstream release tag: $tag"
+            exit 1
+          }
+          if [[ "$REBUILD" != true ]]; then
+            published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+              --jq ".[] | select(.draft == false and .tag_name == \"zh-hans-$tag\") | .id")
+            artifact=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
+              -f name="native-jelly-webos-zh-hans-$tag" --jq '.artifacts | any(.expired == false)')
+            if [[ -n "$published" || "$artifact" == true ]]; then
+              echo "$tag already has a Simplified Chinese build." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Preparing Simplified Chinese for $tag." >> "$GITHUB_STEP_SUMMARY"
+
+  package:
+    needs: plan
+    if: needs.plan.outputs.tag != ''
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      FLAVOR: stable
+      RELEASE: "1"
+      RUST_NIGHTLY: nightly-2026-07-02
+      UPSTREAM_TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: zh-hans
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Apply reviewed translations to the official release tag
+        run: |
+          set -euo pipefail
+          localization=$(git rev-parse HEAD)
+          git fetch --no-tags https://github.com/sostk/native-jelly.git "refs/tags/$UPSTREAM_TAG"
+          upstream=$(git rev-parse 'FETCH_HEAD^{commit}')
+          git checkout --detach "$upstream"
+          test "$(jq -r .version pkg/appinfo.json)" = "${UPSTREAM_TAG#v}"
+          export LOCALIZATION_COMMIT="$localization"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          revision = os.environ["LOCALIZATION_COMMIT"]
+
+          def catalog(files):
+              messages = {}
+              for path, content in files:
+                  for key, entry in json.loads(content).items():
+                      if key in messages:
+                          raise SystemExit(f"Duplicate English catalog key {key} in {path}")
+                      messages[key] = (entry["value"], entry.get("args", {}))
+              return messages
+
+          paths = subprocess.check_output(
+              ["git", "ls-tree", "-r", "--name-only", revision, "--", "locales/en"],
+              text=True,
+          ).splitlines()
+          reviewed = catalog(
+              (path, subprocess.check_output(["git", "show", f"{revision}:{path}"]))
+              for path in paths if path.endswith(".json")
+          )
+          upstream = catalog((path, path.read_bytes()) for path in sorted(Path("locales/en").glob("*.json")))
+          differences = {
+              "Added": upstream.keys() - reviewed.keys(),
+              "Removed": reviewed.keys() - upstream.keys(),
+              "Changed": {key for key in upstream.keys() & reviewed.keys() if upstream[key] != reviewed[key]},
+          }
+          if any(differences.values()):
+              for change, keys in differences.items():
+                  for key in sorted(keys):
+                      print(f"{change}: {key}")
+              raise SystemExit("English catalog changed. Update zh-hans with the upstream release and review its Simplified Chinese before rebuilding.")
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git merge --squash "$localization"; then
+            echo "::error::Localization conflicts with $UPSTREAM_TAG. Update zh-hans against the upstream release before rebuilding."
+            exit 1
+          fi
+          if git diff --cached --quiet; then
+            echo "::error::Applying zh-hans produced no localization changes."
+            exit 1
+          fi
+          commit_date=$(git show -s --format=%cI "$upstream")
+          GIT_AUTHOR_DATE="$commit_date" GIT_COMMITTER_DATE="$commit_date" \
+            git commit -m "Apply Simplified Chinese localization to $UPSTREAM_TAG"
+          {
+            printf -- '- Upstream tag: `%s`\n' "$UPSTREAM_TAG"
+            printf -- '- Upstream commit: `%s`\n' "$upstream"
+            printf -- '- Localization commit: `%s`\n' "$localization"
+            printf -- '- Packaged source commit: `%s`\n' "$(git rev-parse HEAD)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - run: rustup toolchain install "$RUST_NIGHTLY" --profile minimal --component rust-src
+      - id: ndk
+        uses: ./.github/actions/webos-ndk
+
+      - name: Build and verify the IPK and corresponding source
+        env:
+          WEBOS_SDK: ${{ steps.ndk.outputs.sdk-dir }}
+        run: |
+          set -euo pipefail
+          make -j2 ipk
+          cargo +"$RUST_NIGHTLY" fetch --locked --manifest-path rust-modules/Cargo.toml
+          printf '[]\n' > "$RUNNER_TEMP/private-values.json"
+          python3 ci/prepare-source-release.py \
+            --inputs "$RUNNER_TEMP/source-inputs" \
+            --output "pkg/nativejelly-$UPSTREAM_TAG-zh-hans-source.tar.gz" \
+            --rust-toolchain "$RUST_NIGHTLY" \
+            --binary "pkg/com.sostk.nativejelly_${UPSTREAM_TAG#v}_arm.ipk" \
+            --private-values "$RUNNER_TEMP/private-values.json"
+          (cd pkg && shasum -c -a 256 ipk.sha256)
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-jelly-webos-zh-hans-${{ needs.plan.outputs.tag }}
+          path: |
+            pkg/com.sostk.nativejelly_*_arm.ipk
+            pkg/ipk.sha256
+            pkg/nativejelly-*-zh-hans-source.tar.gz
+            pkg/nativejelly-*-zh-hans-source.tar.gz.release.json
+          if-no-files-found: error
