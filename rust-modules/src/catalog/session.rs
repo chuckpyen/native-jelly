@@ -596,6 +596,8 @@ pub struct Session {
     /// has no mute, so this is also the only sound control.
     #[serde(default = "default_true", deserialize_with = "de_soft_bool_on")]
     pub(crate) trailer_autoplay: bool,
+    #[serde(default, deserialize_with = "de_soft_bool", skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) prefer_hevc: bool,
     /// **How bright the client-rendered subtitles are drawn** — white, or a rung of the grey
     /// ladder under it. Install-wide like [`Session::playback_quality`], because it answers a fact
     /// about the PANEL (an HDR picture maps graphics white to a searing level) rather than about
@@ -752,6 +754,8 @@ struct CanonicalSessionPreferences {
     last_hero_blur: Option<[[f32; 3]; 4]>,
     #[serde(default = "default_true", deserialize_with = "de_soft_bool_on")]
     trailer_autoplay: bool,
+    #[serde(default, deserialize_with = "de_soft_bool", skip_serializing_if = "std::ops::Not::not")]
+    prefer_hevc: bool,
     #[serde(default, deserialize_with = "de_soft_subtitle_tone")]
     subtitle_tone: SubtitleTone,
     #[serde(default, deserialize_with = "de_soft_subtitle_size", skip_serializing_if = "is_default_subtitle_size")]
@@ -806,6 +810,7 @@ impl Default for CanonicalSessionPreferences {
             subtitle_offsets: Vec::new(),
             last_hero_blur: None,
             trailer_autoplay: true,
+            prefer_hevc: false,
             subtitle_tone: SubtitleTone::White,
             subtitle_size: SubtitleSize::Medium,
             subtitle_position: SubtitlePosition::Low,
@@ -873,6 +878,7 @@ fn split_public(session: &Session) -> Result<nj_platform::storage::state::Public
         subtitle_offsets: session.subtitle_offsets.clone(),
         last_hero_blur: session.last_hero_blur,
         trailer_autoplay: session.trailer_autoplay,
+        prefer_hevc: session.prefer_hevc,
         subtitle_tone: session.subtitle_tone,
         subtitle_size: session.subtitle_size,
         subtitle_position: session.subtitle_position,
@@ -952,6 +958,7 @@ pub(crate) fn join_canonical(
         subtitle_offsets: preferences.subtitle_offsets,
         last_hero_blur: preferences.last_hero_blur,
         trailer_autoplay: preferences.trailer_autoplay,
+        prefer_hevc: preferences.prefer_hevc,
         subtitle_tone: preferences.subtitle_tone,
         subtitle_size: preferences.subtitle_size,
         subtitle_position: preferences.subtitle_position,
@@ -990,6 +997,7 @@ fn public_session(public: &nj_platform::storage::state::PublicPayload) -> Sessio
         subtitle_offsets: preferences.subtitle_offsets,
         last_hero_blur: preferences.last_hero_blur,
         trailer_autoplay: preferences.trailer_autoplay,
+        prefer_hevc: preferences.prefer_hevc,
         subtitle_tone: preferences.subtitle_tone,
         subtitle_size: preferences.subtitle_size,
         subtitle_position: preferences.subtitle_position,
@@ -1106,6 +1114,28 @@ pub(crate) fn set_trailer_autoplay(on: bool) -> bool {
         }
         Some(cur.with_trailer_autoplay(on))
     })
+}
+
+// The settings page polls this on each tick. Publish only confirmed writes.
+static PREFER_HEVC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn prefer_hevc() -> bool {
+    PREFER_HEVC.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub(crate) fn restore_prefer_hevc(on: bool) {
+    PREFER_HEVC.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn set_prefer_hevc(on: bool) -> bool {
+    let saved = update_with_outcome(|current| {
+        let mut next = current.clone();
+        next.prefer_hevc = on;
+        Some(next)
+    }).is_some_and(|write| matches!(write.classify(),
+        async_persistence::CompletionOutcome::Durable(_)));
+    if saved { restore_prefer_hevc(on); }
+    saved
 }
 
 /// Persist the subtitle tone through [`update`], merging with the current disk record.
@@ -6394,6 +6424,18 @@ mod playback_navigation_preferences_tests {
         assert!(!json.contains("instant_dpad_seeking"));
         assert!(!json.contains("episode_navigation"));
     }
+    #[test]
+    fn prefer_hevc_defaults_off_and_round_trips_through_public_preferences() {
+        for data in ["{}", r#"{"prefer_hevc":"bad"}"#] {
+            assert!(!serde_json::from_str::<Session>(data).unwrap().prefer_hevc);
+        }
+        for prefer_hevc in [true, false] {
+            let s = Session { prefer_hevc, ..Session::default() };
+            let (public, _) = split_canonical(&s).unwrap();
+            assert_eq!(public_session(&public).prefer_hevc, prefer_hevc);
+        }
+    }
+
     #[test]
     fn truehd_passthrough_follows_dts_until_set_and_then_stands_alone() {
         let old: Session = serde_json::from_str(r#"{"dts_passthrough":"on"}"#).unwrap();

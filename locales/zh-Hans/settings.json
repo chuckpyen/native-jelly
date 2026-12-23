@@ -185,6 +185,8 @@
   "settings.audio.account_note": "偏好保存在服务器上的 Jellyfin 用户账户中，其他 Jellyfin 应用也会使用。更改从下次播放起生效。",
   "settings.playback.copy": "这台电视的默认播放设置，更改从下次播放起生效。",
   "settings.playback.quality.copy": "播放时允许的最高画质。超出上限的文件由 Jellyfin 服务器转码。“播放器 → 更多”中也可调整。",
+  "settings.playback.prefer_hevc": "优先使用 HEVC 转码",
+  "settings.playback.prefer_hevc.copy": "仅在点播视频重新编码为 MKV 流时生效。直放、视频流复制、HLS 和直播不受影响。请先在服务器上允许 HEVC 编码。如播放失败，请关闭此选项。",
   "settings.playback.direct_play.copy": "“自动”会在电视支持时播放原始文件，否则由 Jellyfin 服务器转码。“禁用”始终转码。“强制”跳过所有检查，仅用于排查问题。",
   "settings.playback.subtitle_size.copy": "设置文本字幕的字号。图形字幕和自带样式的字幕保留原字号。也可在播放器的“字幕 → 样式”中调整。",
   "settings.playback.subtitle_position.copy": "设置字幕在画面中的高度。图形字幕和自带样式的字幕保留原位置。也可在播放器的“字幕 → 样式”中调整。",

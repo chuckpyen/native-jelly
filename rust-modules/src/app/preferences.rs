@@ -65,6 +65,12 @@ pub(super) fn execute(command: PreferenceCmd) {
                 nj_machine::idle::invalidate();
             });
         }
+        PreferenceCmd::PreferHevc { value, reply } => {
+            let _ = nj_base::storage_worker::submit_retained(move || {
+                let _ = reply.send(crate::catalog::session::set_prefer_hevc(value));
+                nj_machine::idle::invalidate();
+            });
+        }
         PreferenceCmd::TruehdPassthrough { value, reply } => {
             let _ = nj_base::storage_worker::submit_retained(move || {
                 let _ = reply.send(crate::route::set_truehd_passthrough(value));

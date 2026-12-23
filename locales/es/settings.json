@@ -191,6 +191,8 @@
   "settings.audio.account_note": "Saved to your Jellyfin user on the server, so your other Jellyfin apps use them too. Changes apply from the next playback.",
   "settings.playback.copy": "Valores de reproducción predeterminados para este televisor. Los cambios aquí se aplican a la siguiente reproducción.",
   "settings.playback.quality.copy": "La calidad máxima a la que se reproduce un vídeo. Tu servidor Jellyfin convierte los archivos que la superan. También está en el menú Más del reproductor.",
+  "settings.playback.prefer_hevc": "Preferir HEVC al transcodificar",
+  "settings.playback.prefer_hevc.copy": "Solo al recodificar vídeo bajo demanda en MKV. No afecta a la reproducción directa, la copia de vídeo, HLS ni la TV en directo. Activa primero la codificación HEVC en el servidor. Si falla la reproducción, desactiva esta opción.",
   "settings.playback.direct_play.copy": "Automático reproduce el archivo original si el televisor puede; si no, tu servidor Jellyfin lo convierte. Desactivado siempre lo convierte. Forzar omite las comprobaciones: solo para diagnosticar.",
   "settings.playback.subtitle_size.copy": "El tamaño del texto de los subtítulos. Los subtítulos de imagen y con estilo mantienen el suyo. También en Estilo, dentro del menú Subtítulos del reproductor.",
   "settings.playback.subtitle_position.copy": "A qué altura aparecen los subtítulos en la imagen. Los de imagen y con estilo mantienen su posición. También en Estilo, dentro del menú Subtítulos del reproductor.",

@@ -766,6 +766,14 @@
     "value": "The highest quality a video plays at. Larger files are converted by your Jellyfin server to fit. Also available in the player's More menu.",
     "description": "Explanation under the title of the Default quality picker (Settings, Video & playback). Describes the ceiling and says the same control is in the player's More menu (the More menu drops its Quality section only under Forced Direct Play, where this text is replaced by the Force note)."
   },
+  "settings.playback.prefer_hevc": {
+    "value": "Prefer HEVC for transcoding",
+    "description": "Playback preference title for HEVC video encoding."
+  },
+  "settings.playback.prefer_hevc.copy": {
+    "value": "Only for on-demand MKV video re-encoding. Direct play, video copy, HLS and live TV are unchanged. Enable HEVC encoding on the server first. If playback fails, turn this off.",
+    "description": "Playback preference scope and server requirement for HEVC."
+  },
   "settings.playback.direct_play.copy": {
     "value": "Auto plays the original file when this television can; otherwise your Jellyfin server converts it. Disabled always converts. Force skips every check: for troubleshooting only.",
     "description": "Explanation under the title of the Direct Play picker. Names its three modes in order: Auto, Disabled and Force (the picker's third option, 'Force Direct Play (advanced)'). While Force is on the Force note replaces it."

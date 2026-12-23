@@ -99,11 +99,12 @@ Built by `device_profile(&Capabilities, &ProfileAsk)`:
   loaded, each bounded at 8 channels by a CodecProfile, in both the Auto and the Forced ask. They
   are never a transcoding target.
 * `TranscodingProfiles`: progressive `mkv` over `http`, `Context: Streaming`, video target
-  `h264,hevc` (or `h264`), audio target the decodable surround codecs then AAC. The server encodes
+  `h264,hevc` by default on HEVC TVs (or `h264`), audio target the decodable surround codecs then AAC. The server encodes
   to the head of each list after moving to the end what it will not pick
   (`EncodingHelper.Shift{Video,Audio}CodecsIfNeeded`). For video, that is HEVC unless its
   administrator allowed HEVC encoding, which a client cannot read. H.264 is never moved, so it
-  leads, as in the web client, and HEVC stays listed so an HEVC source can still be copied. For
+  leads by default. Prefer HEVC moves HEVC ahead of H.264 for on-demand progressive MKV
+  when the TV supports it. Both stay listed for video copy. Live TV and HLS keep H.264 first. For
   audio, the move depends on the source: DTS and TrueHD at six channels or more, AC-3 and E-AC-3
   below. The video and audio lanes (`lane_codec`) report the codec that results. The pipeline is
   loaded with them before the first byte arrives. An HLS contract
@@ -356,7 +357,8 @@ the server's resume point; next episode; a user without transcoding permission (
   play under Auto is still progressive, bounded by the bitrate test. The HLS exchange is measured
   against a live 12.0 server (`docs/jf-spikes.md` S5). The player's segment loop on Jellyfin
   playlists is covered by loopback tests only, not yet by the simulator or a set.
-* A re-encode is H.264 even on a server that allows HEVC encoding. That setting cannot be read, and
-  a lane that guessed HEVC loaded the pipeline for a codec that never came.
+* Enable Prefer HEVC only with server-side HEVC encoding enabled. If the server silently
+  substitutes H.264 without changing the URL order, the player can load the wrong decoder.
+  Turn the preference off and restart playback in that case.
 * On HLS the first segment starts up to one segment before the asked time. The display base is
   moved there, so the position is right and up to 2 s are shown again.

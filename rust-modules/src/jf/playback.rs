@@ -368,14 +368,21 @@ pub(crate) struct ProfileAsk {
 }
 
 /// The DeviceProfile for this client: [`Capabilities`] in the server's vocabulary, shaped by what
-/// this one playback may ask for. It reads nothing but its two arguments.
+/// this one playback may ask for. The preference only orders progressive on-demand encode targets.
 ///
 /// [`Capabilities`]: crate::catalog::capabilities::Capabilities
-pub(crate) fn device_profile(caps: &crate::catalog::capabilities::Capabilities, ask: &ProfileAsk) -> Value {
+fn device_profile(caps: &crate::catalog::capabilities::Capabilities, ask: &ProfileAsk, prefer_hevc: bool) -> Value {
     use crate::catalog::capabilities::{BITMAP_SUBTITLES, CONTAINERS, EMBEDDED_SUBTITLES, SIDECAR_SUBTITLES};
     let dp_video = if ask.forced { caps.pipeline_video_codecs() } else { caps.video_codecs() };
     let dp_audio = if ask.forced { caps.pipeline_audio_codecs() } else { caps.audio_codecs() };
-    let target_codecs = caps.transcode_video_codecs();
+    let mut target_codecs = caps.transcode_video_codecs();
+    // Keep every copy candidate. Only opt in where the TV can decode HEVC and the
+    // server is expected to allow it. TS paths retain their tested H.264 default.
+    if prefer_hevc && !ask.live && ask.hls.is_none() {
+        if let Some(index) = target_codecs.iter().position(|&c| c == "hevc") {
+            target_codecs[..=index].rotate_right(1);
+        }
+    }
     let target_video = target_codecs.join(",");
     // HLS segments are MPEG-TS, which the player demuxes only as H.264 (`ff::hls_demux_segment`)
     // and the ask re-encodes anyway: the VP9/AV1 copy lanes have no place there.
@@ -618,7 +625,7 @@ fn lane_codec(url: &str, list_key: &str, src: Option<&MediaStream>, copied: bool
 /// The target the server encodes to. Before taking the head it moves to the end the audio codecs
 /// it avoids for the source (`EncodingHelper.ShiftAudioCodecsIfNeeded`): DTS and TrueHD for six
 /// channels or more (an unknown count is taken as six), AC-3 and E-AC-3 below that — unless every
-/// listed codec is one of them. The video list leads with H.264, which it never moves.
+/// listed codec is one of them. Video follows the URL order. HEVC first assumes the server permits it.
 fn encoded_head<'a>(targets: &[&'a str], list_key: &str, src: Option<&MediaStream>) -> Option<&'a str> {
     if list_key == "AudioCodec" {
         let avoided: &[&str] = if src.and_then(|s| s.channels).unwrap_or(6) >= 6 { &["dts", "truehd"] } else { &["ac3", "eac3"] };
@@ -900,7 +907,7 @@ impl Jf<'_> {
             hls: ask.hls_segment_secs,
             embed_bitmap,
             live: ask.live,
-        });
+        }, crate::catalog::session::prefer_hevc());
         let r = match self.playback_info(&guid, profile, caps.max_audio_channels(), &InfoAsk {
             direct_play: ask.direct_play,
             // Strict Original means the file as it is or nothing, so it never offers the copy.
@@ -1471,6 +1478,40 @@ mod tests {
         c
     }
 
+    fn device_profile(caps: &crate::catalog::capabilities::Capabilities, ask: &ProfileAsk) -> Value {
+        super::device_profile(caps, ask, false)
+    }
+
+    #[test]
+    fn prefer_hevc_changes_only_eligible_video_encode_order() {
+        let mut d = device();
+        d.hevc = true;
+        d.av1 = true;
+        d.vp9 = true;
+        let mut ask = ProfileAsk { direct: true, forced: false, ceiling: None, burn: false, hls: None, embed_bitmap: true, live: false };
+        let request = |device: &nj_platform::devcaps::Caps, ask: &ProfileAsk, prefer| {
+            let caps = crate::catalog::capabilities::Capabilities::of(device, nj_platform::devcaps::dv::DvCapability::Unknown);
+            super::device_profile(&caps, ask, prefer)
+        };
+        let mut expected = request(&d, &ask, false);
+        expected["TranscodingProfiles"][0]["VideoCodec"] = json!("hevc,h264,vp9,av1");
+        assert_eq!(request(&d, &ask, true), expected);
+        ask.hls = Some(4);
+        assert_eq!(request(&d, &ask, true), request(&d, &ask, false));
+        ask.hls = None;
+        ask.live = true;
+        assert_eq!(request(&d, &ask, true), request(&d, &ask, false));
+        ask.live = false;
+        d.hevc = false;
+        assert_eq!(request(&d, &ask, true), request(&d, &ask, false));
+
+        let h264 = MediaStream { kind: "Video".into(), codec: Some("h264".into()), ..Default::default() };
+        let url = "/stream.mkv?VideoCodec=hevc,h264";
+        assert_eq!(lane_codec(url, "VideoCodec", Some(&h264), true), "h264");
+        assert_eq!(lane_codec(url, "VideoCodec", Some(&h264), false), "hevc");
+        assert_eq!(lane_codec("/stream.mkv?VideoCodec=h264", "VideoCodec", Some(&h264), false), "h264");
+    }
+
     fn profile(ask: &ProfileAsk) -> Value {
         let d = device();
         device_profile(
@@ -1884,7 +1925,7 @@ mod tests {
 
     /// The server moves codecs it will not pick to the end of the list before taking the head
     /// (`EncodingHelper.ShiftVideoCodecsIfNeeded`/`ShiftAudioCodecsIfNeeded`). HEVC moves unless
-    /// the administrator allowed HEVC encoding, which a client cannot read, so H.264 leads the target
+    /// the administrator allowed HEVC encoding, which a client cannot read, so H.264 leads the default target
     /// list as in the web client; AC-3 and E-AC-3 move for a source under six channels, DTS and
     /// TrueHD otherwise. The lane names the codec that arrives: a server without HEVC encoding sent
     /// H.264 to a pipeline loaded for HEVC (live 12.0, 2026-10-08).

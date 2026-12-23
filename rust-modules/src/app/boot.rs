@@ -944,6 +944,7 @@ pub(crate) unsafe fn construct(
     crate::route::restore_instant_dpad_seeking(session.instant_dpad_seeking());
     crate::route::restore_dts_passthrough(session.dts_passthrough());
     crate::route::restore_truehd_passthrough(session.truehd_passthrough());
+    crate::catalog::session::restore_prefer_hevc(session.prefer_hevc);
     crate::route::restore_episode_navigation(session.episode_navigation());
     // The subtitle tone rides the same file and the same moment: a preference, restored once.
     crate::player::restore_subtitle_tone(session.subtitle_tone());
