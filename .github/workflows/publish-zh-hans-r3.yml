@@ -1,0 +1,90 @@
+name: Publish Simplified Chinese HEVC r3
+
+on:
+  push:
+    branches: [publish/zh-hans-v0.13.0-r3]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      FLAVOR: stable
+      RELEASE: "1"
+      RUST_NIGHTLY: nightly-2026-07-02
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: b0412117b93f28233eaa7e5b60f9fa17ebc53438
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST_NIGHTLY" --profile minimal --component rust-src
+      - id: ndk
+        uses: ./.github/actions/webos-ndk
+      - name: Build and verify the IPK
+        env:
+          WEBOS_SDK: ${{ steps.ndk.outputs.sdk-dir }}
+        run: make -j2 ipk
+      - name: Bundle matching source and build instructions
+        env:
+          WEBOS_SDK: ${{ steps.ndk.outputs.sdk-dir }}
+        run: |
+          set -euo pipefail
+          cargo +"$RUST_NIGHTLY" fetch --locked --manifest-path rust-modules/Cargo.toml
+          printf '[]\n' > "$RUNNER_TEMP/private-values.json"
+          packages=(pkg/com.sostk.nativejelly_*_arm.ipk)
+          python3 ci/prepare-source-release.py \
+            --inputs "$RUNNER_TEMP/source-inputs" \
+            --output pkg/nativejelly-zh-hans-source.tar.gz \
+            --rust-toolchain "$RUST_NIGHTLY" \
+            --binary "${packages[0]}" \
+            --private-values "$RUNNER_TEMP/private-values.json"
+      - name: Verify release files
+        working-directory: pkg
+        run: |
+          set -euo pipefail
+          shasum -a 256 -c ipk.sha256
+          test -s com.sostk.nativejelly_0.13.0_arm.ipk
+          gzip -t nativejelly-zh-hans-source.tar.gz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-jelly-webos-zh-hans
+          path: |
+            pkg/com.sostk.nativejelly_*_arm.ipk
+            pkg/ipk.sha256
+            pkg/nativejelly-zh-hans-source.tar.gz
+            pkg/nativejelly-zh-hans-source.tar.gz.release.json
+          if-no-files-found: error
+
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-jelly-webos-zh-hans
+      - name: Publish verified HEVC build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shasum -a 256 -c ipk.sha256
+          ipk=com.sostk.nativejelly_0.13.0_arm.ipk
+          source=nativejelly-zh-hans-source.tar.gz
+          cat > notes.md <<'NOTES'
+          **设置 → 播放 → 优先使用 HEVC 转码**，默认关闭。请先在 Jellyfin 服务器上允许 HEVC 编码。开启后，支持 HEVC 的电视在点播需要重新编码为 MKV 流时优先请求 HEVC。原画直放、视频流复制、HLS 和直播保持原有行为。
+
+          如果服务器实际返回 H.264，播放可能失败。请关闭此选项后重新播放。本版尚未在 LG 真机验证。
+
+          LG webOS 用户请下载下方的 `.ipk`。安装包内部版本仍为 0.13.0。下载同目录下的 `ipk.sha256` 后可运行 `shasum -a 256 -c ipk.sha256` 校验。对应源码、依赖及构建说明见 `nativejelly-zh-hans-source.tar.gz`。
+
+          [GitHub Actions 构建记录](https://github.com/chuckpyen/native-jelly/actions/runs/${{ github.run_id }}) · [源码提交](https://github.com/chuckpyen/native-jelly/commit/b0412117b93f28233eaa7e5b60f9fa17ebc53438)
+          NOTES
+          gh release create zh-hans-v0.13.0-r3 "$ipk" ipk.sha256 "$source" \
+            --repo "$GITHUB_REPOSITORY" --target b0412117b93f28233eaa7e5b60f9fa17ebc53438 \
+            --title "Native Jelly 0.13.0 简体中文版 r3 · HEVC 优先转码" --notes-file notes.md --latest
